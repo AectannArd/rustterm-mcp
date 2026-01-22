@@ -1,0 +1,29 @@
+[package]
+name = "rustterm-mcp"
+version = "0.1.0"
+edition = "2021"
+description = "A high-performance MCP server for terminal command execution and file system operations"
+license = "MIT"
+authors = ["bangrocket"]
+repository = "https://github.com/bangrocket/rustterm-mcp"
+keywords = ["mcp", "terminal", "cli", "ai", "llm"]
+categories = ["command-line-utilities", "development-tools"]
+
+[dependencies]
+rmcp = { version = "0.13", features = ["server", "transport-io", "macros", "schemars"] }
+tokio = { version = "1", features = ["full", "process"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+schemars = "1"
+chrono = { version = "0.4", features = ["serde"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[[bin]]
+name = "rustterm-mcp"
+path = "src/main.rs"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
