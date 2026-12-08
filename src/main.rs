@@ -195,18 +195,31 @@ impl RustTermServer {
         let start = Instant::now();
         let current_dir = self.current_dir.lock().await.clone();
 
-        // Determine shell based on platform
-        let (shell, shell_arg) = if cfg!(target_os = "windows") {
-            ("cmd", "/C")
-        } else {
-            ("/bin/bash", "-c")
+        // On Windows the command must reach cmd verbatim. Passing it as an
+        // ordinary argument makes Rust quote it CRT-style, rewriting every
+        // embedded `"` as `\"`, which cmd does not treat as an escape. The
+        // quotes are instead added here and the command is appended with
+        // `raw_arg` (no quoting or escaping), and `/S` makes cmd strip
+        // exactly that outer quote pair, so the command runs as if typed
+        // in a cmd window.
+        #[cfg(target_os = "windows")]
+        let mut command = {
+            let mut command = Command::new("cmd");
+            command.arg("/S").arg("/C");
+            command.raw_arg(format!("\"{}\"", req.command));
+            command
+        };
+
+        #[cfg(not(target_os = "windows"))]
+        let mut command = {
+            let mut command = Command::new("/bin/bash");
+            command.arg("-c").arg(&req.command);
+            command
         };
 
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(req.timeout),
-            Command::new(shell)
-                .arg(shell_arg)
-                .arg(&req.command)
+            command
                 .current_dir(&current_dir)
                 // The server's own stdin is the JSON-RPC transport. A child that
                 // inherits it and reads stdin swallows every request sent after
