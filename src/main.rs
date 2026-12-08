@@ -208,6 +208,10 @@ impl RustTermServer {
                 .arg(shell_arg)
                 .arg(&req.command)
                 .current_dir(&current_dir)
+                // The server's own stdin is the JSON-RPC transport. A child that
+                // inherits it and reads stdin swallows every request sent after
+                // it, silencing the server until the child exits.
+                .stdin(std::process::Stdio::null())
                 .output(),
         )
         .await;
