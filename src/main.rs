@@ -187,7 +187,7 @@ impl RustTermServer {
     ) -> Result<CallToolResult, McpError> {
         // Security check
         if Self::is_dangerous_command(&req.command) {
-            return Ok(CallToolResult::error(vec![Content::text(
+            return Ok(CallToolResult::error(vec![ContentBlock::text(
                 "Error: This command has been blocked for safety reasons.",
             )]));
         }
@@ -248,9 +248,9 @@ impl RustTermServer {
                 );
 
                 if success {
-                    Ok(CallToolResult::success(vec![Content::text(response)]))
+                    Ok(CallToolResult::success(vec![ContentBlock::text(response)]))
                 } else {
-                    Ok(CallToolResult::error(vec![Content::text(response)]))
+                    Ok(CallToolResult::error(vec![ContentBlock::text(response)]))
                 }
             }
             Ok(Err(e)) => {
@@ -263,7 +263,7 @@ impl RustTermServer {
                 })
                 .await;
 
-                Ok(CallToolResult::error(vec![Content::text(format!(
+                Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                     "Failed to execute command: {}",
                     e
                 ))]))
@@ -278,7 +278,7 @@ impl RustTermServer {
                 })
                 .await;
 
-                Ok(CallToolResult::error(vec![Content::text(format!(
+                Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                     "Command timed out after {} seconds",
                     req.timeout
                 ))]))
@@ -295,7 +295,7 @@ impl RustTermServer {
         let history = self.command_history.lock().await;
 
         if history.is_empty() {
-            return Ok(CallToolResult::success(vec![Content::text(
+            return Ok(CallToolResult::success(vec![ContentBlock::text(
                 "No command history available.",
             )]));
         }
@@ -317,7 +317,7 @@ impl RustTermServer {
             ));
         }
 
-        Ok(CallToolResult::success(vec![Content::text(output)]))
+        Ok(CallToolResult::success(vec![ContentBlock::text(output)]))
     }
 
     // ========================================================================
@@ -327,7 +327,7 @@ impl RustTermServer {
     #[tool(description = "Get the current working directory.")]
     async fn get_current_directory(&self) -> Result<CallToolResult, McpError> {
         let current_dir = self.current_dir.lock().await;
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             current_dir.display().to_string(),
         )]))
     }
@@ -353,18 +353,18 @@ impl RustTermServer {
                 if canonical_path.is_dir() {
                     let mut current_dir = self.current_dir.lock().await;
                     *current_dir = canonical_path.clone();
-                    Ok(CallToolResult::success(vec![Content::text(format!(
+                    Ok(CallToolResult::success(vec![ContentBlock::text(format!(
                         "Changed directory to: {}",
                         canonical_path.display()
                     ))]))
                 } else {
-                    Ok(CallToolResult::error(vec![Content::text(format!(
+                    Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                         "Error: '{}' is not a directory",
                         req.path
                     ))]))
                 }
             }
-            Err(e) => Ok(CallToolResult::error(vec![Content::text(format!(
+            Err(e) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "Error: Cannot access '{}': {}",
                 req.path, e
             ))])),
@@ -427,9 +427,9 @@ impl RustTermServer {
                     output.push_str("(empty directory)");
                 }
 
-                Ok(CallToolResult::success(vec![Content::text(output)]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(output)]))
             }
-            Err(e) => Ok(CallToolResult::error(vec![Content::text(format!(
+            Err(e) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "Error listing directory '{}': {}",
                 absolute_path.display(),
                 e
@@ -450,7 +450,7 @@ impl RustTermServer {
 
         // Check if file exists
         if !path.exists() {
-            return Ok(CallToolResult::error(vec![Content::text(format!(
+            return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "Error: File '{}' not found",
                 req.path
             ))]));
@@ -458,7 +458,7 @@ impl RustTermServer {
 
         // Check if it's a file
         if !path.is_file() {
-            return Ok(CallToolResult::error(vec![Content::text(format!(
+            return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "Error: '{}' is not a file",
                 req.path
             ))]));
@@ -468,7 +468,7 @@ impl RustTermServer {
         match std::fs::metadata(&path) {
             Ok(metadata) => {
                 if metadata.len() > MAX_FILE_SIZE {
-                    return Ok(CallToolResult::error(vec![Content::text(format!(
+                    return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                         "Error: File size ({} bytes) exceeds maximum allowed size ({} bytes)",
                         metadata.len(),
                         MAX_FILE_SIZE
@@ -476,7 +476,7 @@ impl RustTermServer {
                 }
             }
             Err(e) => {
-                return Ok(CallToolResult::error(vec![Content::text(format!(
+                return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                     "Error reading file metadata: {}",
                     e
                 ))]));
@@ -511,7 +511,7 @@ impl RustTermServer {
                     match serde_json::from_str::<serde_json::Value>(&selected_content) {
                         Ok(json) => serde_json::to_string_pretty(&json).unwrap_or(selected_content),
                         Err(e) => {
-                            return Ok(CallToolResult::error(vec![Content::text(format!(
+                            return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                                 "Error parsing JSON: {}",
                                 e
                             ))]));
@@ -521,9 +521,9 @@ impl RustTermServer {
                     selected_content
                 };
 
-                Ok(CallToolResult::success(vec![Content::text(final_content)]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(final_content)]))
             }
-            Err(e) => Ok(CallToolResult::error(vec![Content::text(format!(
+            Err(e) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "Error reading file: {}",
                 e
             ))])),
@@ -541,7 +541,7 @@ impl RustTermServer {
         if let Some(parent) = path.parent() {
             if !parent.exists() {
                 if let Err(e) = std::fs::create_dir_all(parent) {
-                    return Ok(CallToolResult::error(vec![Content::text(format!(
+                    return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                         "Error creating directory '{}': {}",
                         parent.display(),
                         e
@@ -568,12 +568,12 @@ impl RustTermServer {
         };
 
         match result {
-            Ok(()) => Ok(CallToolResult::success(vec![Content::text(format!(
+            Ok(()) => Ok(CallToolResult::success(vec![ContentBlock::text(format!(
                 "Successfully wrote {} bytes to '{}'",
                 content.len(),
                 path.display()
             ))])),
-            Err(e) => Ok(CallToolResult::error(vec![Content::text(format!(
+            Err(e) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "Error writing file: {}",
                 e
             ))])),
@@ -592,7 +592,7 @@ impl RustTermServer {
             (Some(row), _) => vec![row],
             (_, Some(rows)) => rows,
             (None, None) => {
-                return Ok(CallToolResult::error(vec![Content::text(
+                return Ok(CallToolResult::error(vec![ContentBlock::text(
                     "Error: Must specify either 'row' or 'rows' parameter",
                 )]));
             }
@@ -619,13 +619,13 @@ impl RustTermServer {
 
         // Write back
         if let Err(e) = std::fs::write(&path, lines.join("\n")) {
-            return Ok(CallToolResult::error(vec![Content::text(format!(
+            return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "Error writing file: {}",
                 e
             ))]));
         }
 
-        Ok(CallToolResult::success(vec![Content::text(format!(
+        Ok(CallToolResult::success(vec![ContentBlock::text(format!(
             "Successfully inserted content at row(s): {:?}",
             target_rows
         ))]))
@@ -639,7 +639,7 @@ impl RustTermServer {
         let path = self.resolve_path(&req.path).await;
 
         if !path.exists() {
-            return Ok(CallToolResult::error(vec![Content::text(format!(
+            return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "Error: File '{}' not found",
                 req.path
             ))]));
@@ -650,7 +650,7 @@ impl RustTermServer {
             (Some(row), _) => vec![row],
             (_, Some(rows)) => rows,
             (None, None) => {
-                return Ok(CallToolResult::error(vec![Content::text(
+                return Ok(CallToolResult::error(vec![ContentBlock::text(
                     "Error: Must specify either 'row' or 'rows' parameter",
                 )]));
             }
@@ -659,7 +659,7 @@ impl RustTermServer {
         let content = match std::fs::read_to_string(&path) {
             Ok(c) => c,
             Err(e) => {
-                return Ok(CallToolResult::error(vec![Content::text(format!(
+                return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                     "Error reading file: {}",
                     e
                 ))]));
@@ -690,13 +690,13 @@ impl RustTermServer {
         }
 
         if let Err(e) = std::fs::write(&path, lines.join("\n")) {
-            return Ok(CallToolResult::error(vec![Content::text(format!(
+            return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "Error writing file: {}",
                 e
             ))]));
         }
 
-        Ok(CallToolResult::success(vec![Content::text(format!(
+        Ok(CallToolResult::success(vec![ContentBlock::text(format!(
             "Successfully deleted content at row(s): {:?}",
             target_rows
         ))]))
@@ -710,7 +710,7 @@ impl RustTermServer {
         let path = self.resolve_path(&req.path).await;
 
         if !path.exists() {
-            return Ok(CallToolResult::error(vec![Content::text(format!(
+            return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "Error: File '{}' not found",
                 req.path
             ))]));
@@ -721,7 +721,7 @@ impl RustTermServer {
             (Some(row), _) => vec![row],
             (_, Some(rows)) => rows,
             (None, None) => {
-                return Ok(CallToolResult::error(vec![Content::text(
+                return Ok(CallToolResult::error(vec![ContentBlock::text(
                     "Error: Must specify either 'row' or 'rows' parameter",
                 )]));
             }
@@ -730,7 +730,7 @@ impl RustTermServer {
         let content = match std::fs::read_to_string(&path) {
             Ok(c) => c,
             Err(e) => {
-                return Ok(CallToolResult::error(vec![Content::text(format!(
+                return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                     "Error reading file: {}",
                     e
                 ))]));
@@ -759,13 +759,13 @@ impl RustTermServer {
         }
 
         if let Err(e) = std::fs::write(&path, lines.join("\n")) {
-            return Ok(CallToolResult::error(vec![Content::text(format!(
+            return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "Error writing file: {}",
                 e
             ))]));
         }
 
-        Ok(CallToolResult::success(vec![Content::text(format!(
+        Ok(CallToolResult::success(vec![ContentBlock::text(format!(
             "Successfully updated content at row(s): {:?}",
             target_rows
         ))]))
@@ -790,21 +790,17 @@ impl RustTermServer {
 // Server Handler Implementation
 // ============================================================================
 
-#[tool_handler]
+#[tool_handler(router = self.tool_router)]
 impl ServerHandler for RustTermServer {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo {
-            protocol_version: ProtocolVersion::LATEST,
-            capabilities: ServerCapabilities::builder().enable_tools().build(),
-            server_info: Implementation::from_build_env(),
-            instructions: Some(
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_protocol_version(ProtocolVersion::LATEST)
+            .with_instructions(
                 "RustTerm MCP Server - Execute terminal commands and manage files. \
                  Available tools: execute_command, get_command_history, get_current_directory, \
                  change_directory, list_directory, read_file, write_file, insert_file_content, \
-                 delete_file_content, update_file_content."
-                    .into(),
-            ),
-        }
+                 delete_file_content, update_file_content.",
+            )
     }
 }
 
