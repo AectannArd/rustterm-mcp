@@ -88,11 +88,14 @@ Execute a terminal command with optional timeout.
 |-----------|------|----------|---------|-------------|
 | `command` | string | Yes | - | The command to execute |
 | `timeout` | integer | No | 300 | Timeout in seconds |
+| `cwd` | string | No | - | Working directory for the command; relative paths are resolved against the server's current directory |
 
 **Example:**
 ```json
 {"command": "ls -la", "timeout": 10}
 ```
+
+The optional `cwd` parameter sets the working directory for that call only; it does not change the server's current directory, and a path that is missing or not a directory is an error. On Windows `cmd` does not support UNC paths as a working directory (it warns and falls back to the Windows directory), so use a drive letter.
 
 On Windows the command is passed to `cmd /S /C` verbatim, so quoting behaves as in a cmd window (`git commit -m "two words"` and `powershell -NoProfile -Command "..."` work as typed). The console code page is switched to 65001 (UTF-8) before every command, so output in Cyrillic is returned as is; after the switch console tools may answer in English instead of the system language. On Unix the command runs through `bash -c`.
 
