@@ -12,6 +12,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
+use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 use tokio::sync::Mutex;
 use tracing::info;
@@ -28,13 +29,13 @@ const DANGEROUS_COMMANDS: &[&str] = &["rm -rf /", "rm -rf /*", "mkfs", ":(){:|:&
 pub struct ExecuteCommandRequest {
     /// The command to execute
     pub command: String,
-    /// Timeout in seconds (default: 30)
+    /// Timeout in seconds (default: 300)
     #[serde(default = "default_timeout")]
     pub timeout: u64,
 }
 
 fn default_timeout() -> u64 {
-    30
+    300
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -214,18 +215,69 @@ impl RustTermServer {
         let mut command = {
             let mut command = Command::new("/bin/bash");
             command.arg("-c").arg(&req.command);
+            // Run the command in its own process group so that on a timeout
+            // the whole tree can be taken down with a single kill to the
+            // group.
+            command.process_group(0);
             command
         };
 
+        // The child is parked in this slot so that it survives the timeout:
+        // dropping it when the deadline fires would kill only the direct
+        // child, while the tree kill below needs the direct child alive to
+        // reach the processes it started.
+        let mut child_slot: Option<tokio::process::Child> = None;
+        let mut child_pid: Option<u32> = None;
+
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(req.timeout),
-            command
-                .current_dir(&current_dir)
-                // The server's own stdin is the JSON-RPC transport. A child that
-                // inherits it and reads stdin swallows every request sent after
-                // it, silencing the server until the child exits.
-                .stdin(std::process::Stdio::null())
-                .output(),
+            async {
+                let mut child = command
+                    .current_dir(&current_dir)
+                    // The server's own stdin is the JSON-RPC transport. A child that
+                    // inherits it and reads stdin swallows every request sent after
+                    // it, silencing the server until the child exits.
+                    .stdin(std::process::Stdio::null())
+                    // Both pipes are captured so the output can be collected
+                    // manually below.
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped())
+                    // Safety net for every drop path other than the timeout
+                    // handler below.
+                    .kill_on_drop(true)
+                    .spawn()?;
+
+                child_pid = child.id();
+
+                let mut stdout_pipe = child.stdout.take().expect("stdout was piped");
+                let mut stderr_pipe = child.stderr.take().expect("stderr was piped");
+                child_slot.replace(child);
+
+                let mut stdout = Vec::new();
+                let mut stderr = Vec::new();
+
+                // Read both pipes to end before waiting for the exit status,
+                // exactly as Command::output() does; the two reads run
+                // concurrently so a full pipe cannot deadlock the child.
+                let (stdout_res, stderr_res) = tokio::join!(
+                    stdout_pipe.read_to_end(&mut stdout),
+                    stderr_pipe.read_to_end(&mut stderr),
+                );
+                stdout_res?;
+                stderr_res?;
+
+                let status = child_slot
+                    .as_mut()
+                    .expect("child parked above")
+                    .wait()
+                    .await?;
+
+                Ok::<std::process::Output, std::io::Error>(std::process::Output {
+                    status,
+                    stdout,
+                    stderr,
+                })
+            },
         )
         .await;
 
@@ -286,6 +338,42 @@ impl RustTermServer {
                 ))]))
             }
             Err(_) => {
+                // The direct child is still alive in the slot, so the tree it
+                // spawned is still intact. Terminate the whole tree first,
+                // then reap the direct child; both may already be gone, so
+                // every error along the way is ignored.
+                #[cfg(target_os = "windows")]
+                if let Some(pid) = child_pid {
+                    // /T walks the tree rooted at the direct child.
+                    let _ = tokio::time::timeout(
+                        std::time::Duration::from_secs(10),
+                        Command::new("taskkill")
+                            .args(["/F", "/T", "/PID"])
+                            .arg(pid.to_string())
+                            .stdin(std::process::Stdio::null())
+                            .output(),
+                    )
+                    .await;
+                }
+
+                #[cfg(not(target_os = "windows"))]
+                if let Some(pid) = child_pid {
+                    // The command runs in its own process group, so killing
+                    // the group takes down the whole tree at once.
+                    let _ = Command::new("kill")
+                        .arg("-9")
+                        .arg("--")
+                        .arg(format!("-{}", pid))
+                        .stdin(std::process::Stdio::null())
+                        .output()
+                        .await;
+                }
+
+                if let Some(child) = child_slot.as_mut() {
+                    let _ = child.kill().await;
+                    let _ = child.wait().await;
+                }
+
                 self.add_to_history(CommandHistoryEntry {
                     timestamp: Local::now(),
                     command: req.command.clone(),
