@@ -230,6 +230,10 @@ cargo build --release
 
 The release build includes LTO and is stripped for minimal binary size.
 
+`Cargo.lock` is committed so that a build of a given commit reproduces its
+dependency versions. Build with `--locked` (for example
+`cargo build --release --locked`) to get exactly the pinned versions.
+
 ## License
 
 MIT - see [LICENSE](LICENSE)
