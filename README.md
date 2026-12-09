@@ -96,6 +96,8 @@ Execute a terminal command with optional timeout.
 
 On Windows the command is passed to `cmd /S /C` verbatim, so quoting behaves as in a cmd window (`git commit -m "two words"` and `powershell -NoProfile -Command "..."` work as typed). On Unix the command runs through `bash -c`.
 
+When the timeout fires, the whole process tree of the command is terminated, not just the shell process itself.
+
 ### get_command_history
 
 Retrieve recent command execution history.
