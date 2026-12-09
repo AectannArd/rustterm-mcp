@@ -343,11 +343,12 @@ impl RustTermServer {
                     if stderr.is_empty() { "(empty)" } else { &stderr },
                 );
 
-                if success {
-                    Ok(CallToolResult::success(vec![ContentBlock::text(response)]))
-                } else {
-                    Ok(CallToolResult::error(vec![ContentBlock::text(response)]))
-                }
+                // The process ran and exited, so the tool call itself
+                // succeeded however it exited: a non-zero exit code is
+                // often the answer rather than a failure, and it stays
+                // visible in the text above ("Status: Failed",
+                // "Return Code: N").
+                Ok(CallToolResult::success(vec![ContentBlock::text(response)]))
             }
             Ok(Err(e)) => {
                 self.add_to_history(CommandHistoryEntry {

@@ -98,6 +98,8 @@ On Windows the command is passed to `cmd /S /C` verbatim, so quoting behaves as 
 
 When the timeout fires, the whole process tree of the command is terminated, not just the shell process itself.
 
+A non-zero exit code is not an MCP error; it is reported in the result text as `Status: Failed` and `Return Code: N`. Only a failed start of the command, the timeout and a blocked command are MCP errors.
+
 ### get_command_history
 
 Retrieve recent command execution history.
