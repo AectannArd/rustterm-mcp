@@ -33,6 +33,10 @@ pub struct ExecuteCommandRequest {
     /// Timeout in seconds (default: 300)
     #[serde(default = "default_timeout")]
     pub timeout: u64,
+    /// Working directory for the command. Relative paths are resolved against
+    /// the server's current directory. Defaults to the server's current directory.
+    #[serde(default)]
+    pub cwd: Option<String>,
 }
 
 fn default_timeout() -> u64 {
@@ -220,7 +224,7 @@ impl RustTermServer {
     // Command Execution Tools
     // ========================================================================
 
-    #[tool(description = "Execute a terminal command with optional timeout. Returns stdout, stderr, return code, and execution duration.")]
+    #[tool(description = "Execute a terminal command with optional timeout and working directory. Returns stdout, stderr, return code, and execution duration.")]
     async fn execute_command(
         &self,
         Parameters(req): Parameters<ExecuteCommandRequest>,
@@ -233,7 +237,36 @@ impl RustTermServer {
         }
 
         let start = Instant::now();
-        let current_dir = self.current_dir.lock().await.clone();
+        let server_dir = self.current_dir.lock().await.clone();
+
+        // The optional cwd applies to this call only and never changes the
+        // server's current directory. It is resolved and validated exactly
+        // like change_directory does, and a rejected path fails the call
+        // before anything is spawned.
+        let current_dir = match req.cwd.as_deref() {
+            Some(cwd) => {
+                let path = PathBuf::from(cwd);
+                let absolute_path = if path.is_absolute() {
+                    path
+                } else {
+                    server_dir.join(&path)
+                };
+                match absolute_path.canonicalize() {
+                    Ok(canonical_path) if canonical_path.is_dir() => canonical_path,
+                    Ok(_) => {
+                        return Ok(CallToolResult::error(vec![ContentBlock::text(
+                            format!("Error: '{}' is not a directory", cwd),
+                        )]));
+                    }
+                    Err(e) => {
+                        return Ok(CallToolResult::error(vec![ContentBlock::text(
+                            format!("Error: Cannot access '{}': {}", cwd, e),
+                        )]));
+                    }
+                }
+            }
+            None => server_dir,
+        };
 
         // Console tools write their output in the OEM code page (cp866 on
         // a Russian system), which the UTF-8 decoding below would turn
