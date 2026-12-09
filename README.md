@@ -94,6 +94,8 @@ Execute a terminal command with optional timeout.
 {"command": "ls -la", "timeout": 10}
 ```
 
+On Windows the command is passed to `cmd /S /C` verbatim, so quoting behaves as in a cmd window (`git commit -m "two words"` and `powershell -NoProfile -Command "..."` work as typed). On Unix the command runs through `bash -c`.
+
 ### get_command_history
 
 Retrieve recent command execution history.
