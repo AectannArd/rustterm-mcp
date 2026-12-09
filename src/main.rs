@@ -19,6 +19,7 @@ use tracing::info;
 
 const MAX_HISTORY_SIZE: usize = 50;
 const MAX_FILE_SIZE: u64 = 10 * 1024 * 1024; // 10 MB
+const MAX_OUTPUT_SIZE: usize = 10 * 1024 * 1024; // 10 MB
 const DANGEROUS_COMMANDS: &[&str] = &["rm -rf /", "rm -rf /*", "mkfs", ":(){:|:&};:"];
 
 // ============================================================================
@@ -177,6 +178,44 @@ impl RustTermServer {
         history.push_back(entry);
     }
 
+    /// Read a pipe to its end, keeping at most MAX_OUTPUT_SIZE bytes in
+    /// `buf` and returning how many bytes beyond that were discarded. The
+    /// pipe is drained either way, so a child that keeps writing never
+    /// blocks on a full pipe.
+    async fn read_bounded(
+        mut pipe: impl tokio::io::AsyncRead + Unpin,
+        buf: &mut Vec<u8>,
+    ) -> std::io::Result<u64> {
+        let mut chunk = vec![0u8; 64 * 1024];
+        let mut discarded: u64 = 0;
+        loop {
+            let n = pipe.read(&mut chunk).await?;
+            if n == 0 {
+                return Ok(discarded);
+            }
+            let keep = (MAX_OUTPUT_SIZE - buf.len()).min(n);
+            buf.extend_from_slice(&chunk[..keep]);
+            discarded += (n - keep) as u64;
+        }
+    }
+
+    /// Render one stream's part of the result text: the kept text, or
+    /// `(empty)` when the stream produced nothing, with a last-line note
+    /// when bytes past MAX_OUTPUT_SIZE were discarded.
+    fn stream_section(text: &str, dropped: u64, stream: &str) -> String {
+        if text.is_empty() {
+            return "(empty)".to_string();
+        }
+        if dropped > 0 {
+            return format!(
+                "{}\n[truncated: {} more bytes of {} were discarded \
+                 (limit 10 MB per stream)]",
+                text, dropped, stream
+            );
+        }
+        text.to_string()
+    }
+
     // ========================================================================
     // Command Execution Tools
     // ========================================================================
@@ -255,6 +294,10 @@ impl RustTermServer {
         // reach the processes it started.
         let mut child_slot: Option<tokio::process::Child> = None;
         let mut child_pid: Option<u32> = None;
+        // Bytes each stream wrote past MAX_OUTPUT_SIZE, for the truncation
+        // note in the result text.
+        let mut stdout_truncated: u64 = 0;
+        let mut stderr_truncated: u64 = 0;
 
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(req.timeout),
@@ -276,8 +319,8 @@ impl RustTermServer {
 
                 child_pid = child.id();
 
-                let mut stdout_pipe = child.stdout.take().expect("stdout was piped");
-                let mut stderr_pipe = child.stderr.take().expect("stderr was piped");
+                let stdout_pipe = child.stdout.take().expect("stdout was piped");
+                let stderr_pipe = child.stderr.take().expect("stderr was piped");
                 child_slot.replace(child);
 
                 let mut stdout = Vec::new();
@@ -285,13 +328,15 @@ impl RustTermServer {
 
                 // Read both pipes to end before waiting for the exit status,
                 // exactly as Command::output() does; the two reads run
-                // concurrently so a full pipe cannot deadlock the child.
+                // concurrently so a full pipe cannot deadlock the child. Each
+                // stream keeps at most MAX_OUTPUT_SIZE bytes; whatever it
+                // writes beyond that is counted and dropped.
                 let (stdout_res, stderr_res) = tokio::join!(
-                    stdout_pipe.read_to_end(&mut stdout),
-                    stderr_pipe.read_to_end(&mut stderr),
+                    Self::read_bounded(stdout_pipe, &mut stdout),
+                    Self::read_bounded(stderr_pipe, &mut stderr),
                 );
-                stdout_res?;
-                stderr_res?;
+                stdout_truncated = stdout_res?;
+                stderr_truncated = stderr_res?;
 
                 let status = child_slot
                     .as_mut()
@@ -339,8 +384,8 @@ impl RustTermServer {
                     if success { "Success" } else { "Failed" },
                     return_code.map_or("N/A".to_string(), |c| c.to_string()),
                     duration.as_secs_f64(),
-                    if stdout.is_empty() { "(empty)" } else { &stdout },
-                    if stderr.is_empty() { "(empty)" } else { &stderr },
+                    Self::stream_section(&stdout, stdout_truncated, "stdout"),
+                    Self::stream_section(&stderr, stderr_truncated, "stderr"),
                 );
 
                 // The process ran and exited, so the tool call itself
