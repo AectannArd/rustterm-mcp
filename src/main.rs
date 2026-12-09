@@ -196,6 +196,33 @@ impl RustTermServer {
         let start = Instant::now();
         let current_dir = self.current_dir.lock().await.clone();
 
+        // Console tools write their output in the OEM code page (cp866 on
+        // a Russian system), which the UTF-8 decoding below would turn
+        // into U+FFFD. cmd converts its own output with the code page it
+        // started with, so the console has to be switched before the
+        // command's own cmd starts, and that cannot be done by wrapping
+        // the command in an outer cmd that runs `chcp` first: cmd pairs
+        // the quotes of the whole line, so the wrapper's opening quote
+        // would pair with the first quote inside the command and every
+        // operator the command had quoted would become unquoted. The code
+        // page belongs to the console the server shares with every child
+        // it starts and carries over from one child to the next, so a
+        // separate short-lived `chcp` process reaches the command's cmd
+        // without touching the command line. Its result is ignored: on
+        // failure the output is simply not UTF-8, as before.
+        #[cfg(target_os = "windows")]
+        {
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                Command::new("cmd")
+                    .arg("/C")
+                    .raw_arg("chcp 65001 >nul")
+                    .stdin(std::process::Stdio::null())
+                    .output(),
+            )
+            .await;
+        }
+
         // On Windows the command must reach cmd verbatim. Passing it as an
         // ordinary argument makes Rust quote it CRT-style, rewriting every
         // embedded `"` as `\"`, which cmd does not treat as an escape. The

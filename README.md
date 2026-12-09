@@ -94,7 +94,7 @@ Execute a terminal command with optional timeout.
 {"command": "ls -la", "timeout": 10}
 ```
 
-On Windows the command is passed to `cmd /S /C` verbatim, so quoting behaves as in a cmd window (`git commit -m "two words"` and `powershell -NoProfile -Command "..."` work as typed). On Unix the command runs through `bash -c`.
+On Windows the command is passed to `cmd /S /C` verbatim, so quoting behaves as in a cmd window (`git commit -m "two words"` and `powershell -NoProfile -Command "..."` work as typed). The console code page is switched to 65001 (UTF-8) before every command, so output in Cyrillic is returned as is; after the switch console tools may answer in English instead of the system language. On Unix the command runs through `bash -c`.
 
 When the timeout fires, the whole process tree of the command is terminated, not just the shell process itself.
 
