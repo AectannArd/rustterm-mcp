@@ -203,11 +203,24 @@ impl RustTermServer {
         // `raw_arg` (no quoting or escaping), and `/S` makes cmd strip
         // exactly that outer quote pair, so the command runs as if typed
         // in a cmd window.
+        //
+        // Console tools write their output in the OEM code page (cp866 on
+        // a Russian system), which the UTF-8 decoding below would turn
+        // into U+FFFD. The command is therefore wrapped in an outer cmd
+        // that first switches the console code page to 65001 (UTF-8) and
+        // then starts an inner cmd for the command itself: cmd converts
+        // its own output with the code page it started with, so the
+        // switch has to happen in a parent. Each `/S` strips its own
+        // level's outer quote pair, so the inner level still receives
+        // the command verbatim, exactly as before.
         #[cfg(target_os = "windows")]
         let mut command = {
             let mut command = Command::new("cmd");
             command.arg("/S").arg("/C");
-            command.raw_arg(format!("\"{}\"", req.command));
+            command.raw_arg(format!(
+                "\"chcp 65001 >nul & cmd /S /C \"{}\"\"",
+                req.command
+            ));
             command
         };
 
