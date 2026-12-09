@@ -28,13 +28,13 @@ const DANGEROUS_COMMANDS: &[&str] = &["rm -rf /", "rm -rf /*", "mkfs", ":(){:|:&
 pub struct ExecuteCommandRequest {
     /// The command to execute
     pub command: String,
-    /// Timeout in seconds (default: 30)
+    /// Timeout in seconds (default: 300)
     #[serde(default = "default_timeout")]
     pub timeout: u64,
 }
 
 fn default_timeout() -> u64 {
-    30
+    300
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

@@ -87,7 +87,7 @@ Execute a terminal command with optional timeout.
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `command` | string | Yes | - | The command to execute |
-| `timeout` | integer | No | 30 | Timeout in seconds |
+| `timeout` | integer | No | 300 | Timeout in seconds |
 
 **Example:**
 ```json
